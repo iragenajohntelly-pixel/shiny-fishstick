@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Not eligible · Community Vote Demo{% endblock %}
+{% block content %}
+  <section class="status-card">
+    <span class="status-icon" aria-hidden="true">18+</span>
+    <p class="eyebrow">AGE REQUIREMENT</p>
+    <h1>You are not eligible to vote in this demo.</h1>
+    <p>Your account age is {{ age }}. The minimum age to access the ballot is {{ required_age }}.</p>
+    <a class="button button-secondary" href="{{ url_for('index') }}">Return home</a>
+  </section>
+{% endblock %}
