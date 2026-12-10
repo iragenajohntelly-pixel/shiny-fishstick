@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Demo ballot · Community Vote Demo{% endblock %}
+{% block content %}
+  <section class="ballot-heading">
+    <p class="eyebrow">SYNTHETIC BALLOT · DEMO ONLY</p>
+    <h1>{% if ballot %}Your demo vote is recorded.{% else %}Choose one candidate.{% endif %}</h1>
+    <p>{% if ballot %}This prototype records at most one vote per account. Your selection is stored with your account in this local demo database.{% else %}Select one fictional candidate. You cannot change your selection after submitting.{% endif %}</p>
+  </section>
+  {% if ballot %}
+    <section class="status-card vote-confirmation" aria-live="polite">
+      <span class="status-icon" aria-hidden="true">✓</span>
+      <p class="eyebrow">VOTE RECORDED</p>
+      <h2>Thank you, {{ g.voter.name }}.</h2>
+      <p>Your demo ballot was submitted. No real election or official result is involved.</p>
+    </section>
+  {% else %}
+    <form class="ballot-form" method="post" action="{{ url_for('vote') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <fieldset>
+        <legend class="sr-only">Select a candidate</legend>
+        {% for candidate in candidates %}
+          <label class="candidate-option">
+            <input type="radio" name="candidate_id" value="{{ candidate.id }}" required>
+            <span class="candidate-check" aria-hidden="true"></span>
+            <span class="candidate-copy"><strong>{{ candidate.name }}</strong><small>{{ candidate.description }}</small></span>
+            <span class="candidate-arrow" aria-hidden="true">→</span>
+          </label>
+        {% endfor %}
+      </fieldset>
+      <p class="notice">Your selection cannot be changed after submitting. Candidates shown here are fictional placeholders.</p>
+      <button class="button button-primary" type="submit">Submit demo vote</button>
+    </form>
+  {% endif %}
+{% endblock %}
