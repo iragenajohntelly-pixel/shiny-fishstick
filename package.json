@@ -7,9 +7,9 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env server/server.mjs",
+    "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "node --env-file-if-exists=.env server/server.mjs --production --preview",
+    "preview": "vite preview",
     "start": "node --env-file-if-exists=.env server/server.mjs --production",
     "db:migrate-sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite-to-mysql.mjs"
   },
