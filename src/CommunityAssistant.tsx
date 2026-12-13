@@ -1,506 +1,406 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { FormEvent, useRef, useState } from "react";
 import "./community-assistant.css";
+import type { AuthProfile } from "./AuthScreen";
 
 type Language = "en" | "rw";
-type Sector = "agriculture" | "health" | "education" | "jobs" | "business" | "services" | "general";
-type Guidance = { title: string; summary: string; steps: string[]; caution: string };
-type Message = { id: number; role: "assistant" | "user"; text?: string; guidance?: Guidance };
+type MessageRole = "assistant" | "user";
+type ChatMessage = {
+  id: number;
+  role: MessageRole;
+  text: string;
+  isError?: boolean;
+};
+type ChatErrorCode =
+  | "invalid_request"
+  | "request_too_large"
+  | "rate_limited"
+  | "not_configured"
+  | "provider_auth"
+  | "provider_quota"
+  | "provider_model"
+  | "provider_error"
+  | "timeout"
+  | "network_error";
 
-const sectors: { id: Exclude<Sector, "general">; icon: string }[] = [
-  { id: "agriculture", icon: "Ag" },
-  { id: "health", icon: "+" },
-  { id: "education", icon: "Ed" },
-  { id: "jobs", icon: "↗" },
-  { id: "business", icon: "Bu" },
-  { id: "services", icon: "Rw" },
+class ChatRequestError extends Error {
+  constructor(readonly code: ChatErrorCode) {
+    super(code);
+  }
+}
+
+const errorCodes: ChatErrorCode[] = [
+  "invalid_request",
+  "request_too_large",
+  "rate_limited",
+  "not_configured",
+  "provider_auth",
+  "provider_quota",
+  "provider_model",
+  "provider_error",
+  "timeout",
+  "network_error",
 ];
 
 const copy = {
   en: {
-    brand: "Rwanda Community Guide",
-    brandNote: "COMMUNITY SUPPORT",
-    breadcrumb: "Community support",
-    languageGroupLabel: "Choose language",
-    navTitle: "EXPLORE SUPPORT",
-    navHint: "Choose a topic to see practical first steps.",
-    sectorNames: {
-      agriculture: "Agriculture",
-      health: "Health",
-      education: "Education",
-      jobs: "Jobs & skills",
-      business: "Small business",
-      services: "Public services",
-    },
-    sectorDescriptions: {
-      agriculture: "Farming, livestock & local advice",
-      health: "How to find qualified care",
-      education: "Learning, schools & training",
-      jobs: "Work search & skills",
-      business: "Planning & everyday finances",
-      services: "Finding the right public office",
-    },
-    sidebarFooter: "Built for clearer next steps",
-    sidebarFooterText: "Local context matters. Confirm important details with a qualified person or official source.",
-    eyebrow: "COMMUNITY SUPPORT · RWANDA",
-    title: "A clearer next step,",
-    titleAccent: "wherever you start.",
-    intro: "Explore practical guidance for everyday questions across Rwanda. Choose a topic or ask in your own words.",
-    assistantLabel: "YOUR COMMUNITY GUIDE",
-    demoLabel: "INTERACTIVE PROTOTYPE",
-    chatTitle: "How can I help you today?",
-    chatSubtitle: "Start with a topic or write a question below.",
-    welcome: "Welcome. I can help you think through a useful first step in agriculture, health, education, jobs, small business, or public services. I offer general guidance only—not official advice.",
-    demoNotice: "Demo responses only",
-    demoNoticeText: "This prototype uses prepared examples. It is not connected to a live AI model, official services, or current government information.",
-    promptsLabel: "CHOOSE A TOPIC",
-    guideKicker: "HOW IT WORKS",
-    guideTitle: "Simple, safe support",
-    guideIntro: "A guide to help you organize a next step—not make decisions for you.",
-    guideSteps: [
-      { title: "Choose a topic", detail: "Pick the area that best fits your question." },
-      { title: "Review general steps", detail: "Use examples to organize what to ask or check." },
-      { title: "Verify important details", detail: "Confirm current information with a qualified person or official source." },
+    badge: "COMMUNITY SUPPORT",
+    title: "Imboni",
+    subtitle: "A helpful starting point for community questions in Rwanda.",
+    language: "Language",
+    signOut: "Sign out",
+    guestLabel: "Guest",
+    english: "English",
+    kinyarwanda: "Kinyarwanda",
+    topics: "What can I help with?",
+    suggestions: [
+      "How can I improve soil health on a small farm?",
+      "What should I ask before accepting a job offer?",
+      "How can I make a simple business budget?",
+      "Where can I verify information about a public service?",
     ],
-    prompts: {
-      agriculture: "Where can I start with a farming question?",
-      health: "How can I find reliable health support?",
-      education: "What should I check before choosing a course?",
-      jobs: "How can I make a safe plan to look for work?",
-      business: "What is a good first step for my small business?",
-      services: "How do I find the right public-service office?",
-    },
+    welcome:
+      "Hello! I can help you think through agriculture, health, education, work, small business, or public services. What would you like to know?",
     inputLabel: "Your question",
-    inputPlaceholder: "Ask a question—please leave out private details",
+    placeholder: "Ask a question. Please do not include personal or sensitive details.",
     send: "Send",
-    clear: "Clear chat",
-    clearAria: "Clear conversation",
-    noPersonal: "Please don’t share names, phone numbers, national ID numbers, passwords, or other private details.",
-    replyLabel: "GENERAL NEXT STEPS",
-    sourceNote: "No live source checked",
-    footerTitle: "Important to know",
-    footerText: "This guide is a learning prototype, not a government service or a substitute for professional advice. Check current requirements directly with the relevant local office, qualified provider, or official source. For urgent health or safety concerns, seek in-person help.",
-    greeting: "Welcome. What would you like help with?",
-    generalPrompt: "Could you share which area this is about—agriculture, health, education, jobs, small business, or a public service? Please keep out personal or sensitive details.",
-    urgentSafety: "If someone may be in immediate danger, seek urgent in-person help or contact local emergency services now. This demo cannot assess the situation or dispatch help.",
-    guidance: {
-      agriculture: {
-        title: "Agriculture & livestock",
-        summary: "A useful first step is to describe the issue in local context before acting.",
-        steps: [
-          "Note the crop or animal, what changed, and when you first noticed it.",
-          "Ask a local agriculture extension worker or cooperative for advice relevant to your area.",
-          "Before buying inputs, check the product label, seller, total cost, and whether the advice fits your situation.",
-        ],
-        caution: "This demo has no current weather, market-price, disease, or subsidy information. It cannot verify farming advice.",
-      },
-      health: {
-        title: "Finding health support",
-        summary: "For a health concern, speak directly with a qualified healthcare worker.",
-        steps: [
-          "Contact a nearby health facility or a qualified healthcare provider for guidance.",
-          "Ask them what care is appropriate and what information or documents to bring.",
-          "For an urgent or worsening situation, seek in-person help promptly rather than relying on this chat.",
-        ],
-        caution: "This assistant cannot diagnose, recommend treatment, or assess symptoms. Do not share medical or identifying details here.",
-      },
-      education: {
-        title: "Education & training",
-        summary: "Compare options using current information from the school or training provider.",
-        steps: [
-          "Write down the subject, level, location, and the kind of learning you are looking for.",
-          "Ask the school or training provider directly about entry requirements, dates, fees, and support.",
-          "Confirm any important requirement with the relevant education office or an official published source.",
-        ],
-        caution: "This demo does not have current school listings, admission dates, scholarships, or fee information.",
-      },
-      jobs: {
-        title: "Jobs & skills",
-        summary: "A small, verifiable plan can make a job search clearer and safer.",
-        steps: [
-          "List the skills and experience you want to highlight, then prepare a simple, accurate CV.",
-          "Check that a vacancy appears on the employer’s own verified channel before applying.",
-          "Be cautious if someone asks for money, passwords, or sensitive documents before you can verify the opportunity.",
-        ],
-        caution: "No job or income is guaranteed. This demo cannot verify vacancies, employers, or training programmes.",
-      },
-      business: {
-        title: "Small business",
-        summary: "Start with a clear picture of the business activity you want to improve.",
-        steps: [
-          "Write down regular sales, costs, and the next business goal using records you already trust.",
-          "Choose one practical change to test and review the result before committing more money.",
-          "Before taking a loan or paying for a service, compare the full terms and confirm the provider is legitimate.",
-        ],
-        caution: "This is general learning guidance, not financial or legal advice. This demo has no live market or financing information.",
-      },
-      services: {
-        title: "Public services",
-        summary: "Identify the service first, then confirm the current process with the responsible office.",
-        steps: [
-          "Write down the service you need and the general area where you will apply.",
-          "Contact the relevant sector or district office, or check an official government source, for current steps and requirements.",
-          "Confirm any fees and required documents directly before sharing information or making a payment.",
-        ],
-        caution: "This demo is not an official government channel and has no live directory, forms, fees, or service-status data.",
-      },
-      general: {
-        title: "Let’s find the right starting point",
-        summary: "Community questions can involve different services, so a little context helps.",
-        steps: [
-          "Choose the closest area: agriculture, health, education, jobs, small business, or public services.",
-          "Share only general context, such as the type of help you need—not names or private identifiers.",
-          "For current rules or requirements, confirm directly with a qualified provider or official source.",
-        ],
-        caution: "This prototype provides prepared general examples and does not check live or official information.",
-      },
-    } satisfies Record<Sector, Guidance>,
+    sending: "Thinking...",
+    clear: "New conversation",
+    assistant: "Imboni",
+    assistantLabel: "AI assistant",
+    you: "You",
+    privacyTitle: "Your privacy matters",
+    privacyText:
+      "Your messages are sent to OpenAI to generate replies. This site does not save conversations. OpenAI may retain API data in abuse-monitoring logs under its current policies. Please leave out names, contact details, account numbers, and other sensitive information.",
+    aiTitle: "AI-generated guidance",
+    aiText:
+      "Replies may be inaccurate or out of date. Imboni is not an official service and cannot verify current rules, prices, dates, eligibility, or contacts.",
+    safetyTitle: "Use qualified support",
+    safetyText:
+      "For urgent health concerns, contact a qualified health worker. For legal, financial, or government decisions, confirm details with a qualified professional or the relevant official service.",
+    errors: {
+      invalid_request: "That request could not be sent. Please shorten your question and try again.",
+      request_too_large: "This conversation is too long to send. Start a new conversation and try again.",
+      rate_limited: "Too many requests in a short time. Please wait a moment and try again.",
+      not_configured: "The AI assistant is not configured yet. Please try again later.",
+      provider_auth: "OpenAI rejected this API key. The key owner must replace or restore the server-side key.",
+      provider_quota: "OpenAI cannot answer now because the API account has no usable quota or has reached its limit. Add billing or increase the available quota.",
+      provider_model: "The configured OpenAI model is unavailable for this API account. Check OPENAI_MODEL or use a model enabled for this account.",
+      provider_error: "The AI service could not answer right now. Please try again later.",
+      timeout: "The response took too long. Please try a shorter question.",
+      network_error: "Could not reach the assistant service. Check your connection and try again.",
+    },
+    localConfiguration:
+      "Local AI setup is missing OPENAI_API_KEY. Add your private key to the project-root .env file, then restart npm run dev. Do not share the key in chat.",
+    footer: "A community information prototype. Not an official government service.",
   },
   rw: {
-    brand: "Umufasha w'Abaturage",
-    brandNote: "UBUFASHA MU BINTU BITANDUKANYE",
-    breadcrumb: "Ubufasha ku baturage",
-    languageGroupLabel: "Hitamo ururimi",
-    navTitle: "IBYO WAKENERA",
-    navHint: "Hitamo icyiciro urebe aho wahera.",
-    sectorNames: {
-      agriculture: "Ubuhinzi",
-      health: "Ubuzima",
-      education: "Uburezi",
-      jobs: "Akazi n'ubumenyi",
-      business: "Ubucuruzi buciriritse",
-      services: "Serivisi za Leta",
-    },
-    sectorDescriptions: {
-      agriculture: "Ubuhinzi, amatungo n'inama",
-      health: "Uko wabona inzobere mu buvuzi",
-      education: "Amashuri n'amahugurwa",
-      jobs: "Gushaka akazi n'ubumenyi",
-      business: "Igenamigambi n'imari",
-      services: "Kubona urwego rwa Leta rubishinzwe",
-    },
-    sidebarFooter: "Dufasha kumenya aho wahera",
-    sidebarFooterText: "Uko ibintu byifashe mu gace utuyemo biratandukanye. Baza inzobere cyangwa urwego rubifitiye ububasha.",
-    eyebrow: "UBUFASHA KU BANYARWANDA",
-    title: "Menya intambwe ikurikira,",
-    titleAccent: "aho waba uhera hose.",
-    intro: "Reba inama rusange zagufasha ku bibazo bya buri munsi mu Rwanda. Hitamo icyiciro cyangwa ubaze mu magambo yawe.",
-    assistantLabel: "UMUFASHA W'ABATURAGE",
-    demoLabel: "IGERAGEZA RIKORANA",
-    chatTitle: "Wifuza gufashwa iki uyu munsi?",
-    chatSubtitle: "Tangira uhitamo icyiciro cyangwa wandike ikibazo hasi.",
-    welcome: "Murakaza neza. Nshobora kugufasha gutekereza ku ntambwe ya mbere mu buhinzi, ubuzima, uburezi, akazi, ubucuruzi buciriritse, cyangwa serivisi za Leta. Ntanga inama rusange gusa; si inama itangwa n'urwego rwa Leta.",
-    demoNotice: "Ibisubizo by'igerageza gusa",
-    demoNoticeText: "Iri gerageza rikoresha ingero zateguwe mbere. Ntirihujwe na AI nyayo, serivisi za Leta, cyangwa amakuru agezweho ya Leta.",
-    promptsLabel: "HITAMO ICYICIRO",
-    guideKicker: "UKO BIKORWA",
-    guideTitle: "Ubufasha bwizewe kandi busobanutse",
-    guideIntro: "Ubufasha bugufasha gutegura intambwe ikurikira, ntibugufatira ibyemezo.",
-    guideSteps: [
-      { title: "Hitamo icyiciro", detail: "Hitamo aho ikibazo cyawe gihuriye cyane." },
-      { title: "Reba intambwe rusange", detail: "Koresha ingero mu gutegura ibyo wabaza cyangwa wagenzura." },
-      { title: "Emeza amakuru y'ingenzi", detail: "Baza inzobere cyangwa urebe amakuru yatangajwe n'urwego rwemewe." },
+    badge: "UBUFASHA KU BANYARWANDA",
+    title: "Imboni",
+    subtitle: "Aho watangirira ushaka amakuru rusange afasha abaturage mu Rwanda.",
+    language: "Ururimi",
+    signOut: "Sohoka",
+    guestLabel: "Umushyitsi",
+    english: "Icyongereza",
+    kinyarwanda: "Ikinyarwanda",
+    topics: "Nakugirira akahe kamaro?",
+    suggestions: [
+      "Nakora iki ngo ubutaka bwanjye bworohe ku buhinzi buto?",
+      "Ni ibihe bibazo nabaza mbere yo kwemera akazi?",
+      "Nakora nte ingengo y'imari yoroshye y'ubucuruzi?",
+      "Ni hehe nakwemeza amakuru ajyanye na serivisi za Leta?",
     ],
-    prompts: {
-      agriculture: "Nakwitangira he kugira ngo mbone inama ku buhinzi?",
-      health: "Nabona nte ubufasha bwizewe ku buzima?",
-      education: "Ni iki nareba mbere yo guhitamo amasomo?",
-      jobs: "Nakora nte gahunda yo gushaka akazi mu mutekano?",
-      business: "Ni iyihe ntambwe ya mbere y'ubucuruzi bwanjye?",
-      services: "Namenya nte urwego rwa Leta rubifitiye ububasha?",
-    },
+    welcome:
+      "Muraho! Nshobora kugufasha ku bibazo by'ubuhinzi, ubuzima, uburezi, akazi, ubucuruzi buto cyangwa serivisi za Leta. Wifuza kumenya iki?",
     inputLabel: "Ikibazo cyawe",
-    inputPlaceholder: "Baza ikibazo—wirinde gushyiramo amakuru bwite",
+    placeholder: "Andika ikibazo. Irinde gushyiramo amakuru akuranga cyangwa ibanga.",
     send: "Ohereza",
-    clear: "Siba ibiganiro",
-    clearAria: "Siba ibiganiro",
-    noPersonal: "Ntugashyiremo amazina, nimero za telefoni, indangamuntu, amagambo y'ibanga, cyangwa andi makuru bwite.",
-    replyLabel: "INTAMBWE RUSANGE WAHERAHO",
-    sourceNote: "Nta makuru mashya yagenzuwe",
-    footerTitle: "Icy'ingenzi kumenya",
-    footerText: "Uyu mufasha ni igerageza ryo kwiga, si serivisi ya Leta cyangwa umusimbura w'inama y'inzobere. Baza urwego rubifitiye ububasha, inzobere, cyangwa urebe amakuru yatangajwe n'urwego rwemewe kugira ngo umenye ibisabwa ubu. Ku kibazo cyihutirwa cy'ubuzima cyangwa umutekano, shakisha ubufasha bwihuse imbonankubone.",
-    greeting: "Murakaza neza. Mwifuza gufashwa iki?",
-    generalPrompt: "Wambwira icyiciro ikibazo kijyanye na cyo—ubuhinzi, ubuzima, uburezi, akazi, ubucuruzi buciriritse, cyangwa serivisi za Leta? Irinde amakuru bwite cyangwa y'ibanga.",
-    urgentSafety: "Niba hari umuntu uri mu kaga kihutirwa, shaka ubufasha bwihuse imbonankubone cyangwa uvugane na serivisi z'ubutabazi zo mu gace urimo. Iri gerageza ntirishobora gusuzuma ikibazo cyangwa kohereza ubutabazi.",
-    guidance: {
-      agriculture: {
-        title: "Ubuhinzi n'ubworozi",
-        summary: "Banza usobanure ikibazo ukurikije uko ibintu byifashe mu gace urimo.",
-        steps: [
-          "Andika igihingwa cyangwa itungo, icyahindutse, n'igihe wabimenyeye.",
-          "Baza umukozi ushinzwe ubujyanama mu buhinzi mu gace urimo cyangwa koperative kugira ngo bakugire inama ijyanye n'aho uri.",
-          "Mbere yo kugura inyongeramusaruro, genzura ibiri ku gipfunyika, uyigurisha, igiciro cyose, n'uko ihuye n'ikibazo ufite.",
-        ],
-        caution: "Iri gerageza ntirifite amakuru agezweho y'ikirere, ibiciro ku masoko, indwara z'ibihingwa cyangwa amatungo, cyangwa inkunga. Ntirishobora kugenzura inama z'ubuhinzi.",
-      },
-      health: {
-        title: "Kubona ubufasha ku buzima",
-        summary: "Ku kibazo cy'ubuzima, vugana n'umukozi w'ubuzima ubifitiye ubumenyi.",
-        steps: [
-          "Baza ikigo nderabuzima kiri hafi cyangwa undi mukozi w'ubuzima ubifitiye uburenganzira.",
-          "Basobanuze ubufasha bukwiye n'amakuru cyangwa ibyangombwa wakwitwaza.",
-          "Niba ikibazo cyihutirwa cyangwa gikomeje gukomera, shakisha ubufasha imbonankubone vuba aho kwishingikiriza kuri aka kiganiro.",
-        ],
-        caution: "Uyu mufasha ntasuzuma indwara, ngo atange imiti, cyangwa ngo asuzume ibimenyetso. Ntushyiremo amakuru y'ubuzima cyangwa akuranga.",
-      },
-      education: {
-        title: "Uburezi n'amahugurwa",
-        summary: "Gereranya amahitamo ukoresheje amakuru mashya atangwa n'ishuri cyangwa ikigo gitanga amahugurwa.",
-        steps: [
-          "Andika amasomo, urwego, aho wifuza kwigira, n'ubumenyi ushaka kunguka.",
-          "Baza ishuri cyangwa ikigo gitanga amahugurwa ibisabwa, amatariki, amafaranga, n'ubufasha bitanga.",
-          "Emeza ibisabwa by'ingenzi ubibaza urwego rushinzwe uburezi cyangwa ureba amakuru yatangajwe n'urwego rwemewe.",
-        ],
-        caution: "Iri gerageza ntirifite urutonde rw'amashuri rugezweho, amatariki yo kwiyandikisha, buruse, cyangwa amakuru y'amafaranga y'ishuri.",
-      },
-      jobs: {
-        title: "Akazi n'ubumenyi",
-        summary: "Gahunda nto kandi igenzurwa ishobora gutuma gushaka akazi birushaho gusobanuka no kuba mu mutekano.",
-        steps: [
-          "Andika ubumenyi n'ubunararibonye wifuza kugaragaza, utegure CV yoroshye kandi itanga amakuru y'ukuri.",
-          "Mbere yo gusaba akazi, genzura ko amatangazo ari ku muyoboro wemewe w'umukoresha.",
-          "Witondere umuntu ugusaba amafaranga, amagambo y'ibanga, cyangwa ibyangombwa by'ibanga mbere yo kugenzura amahirwe y'akazi.",
-        ],
-        caution: "Nta kazi cyangwa amafaranga yinjira byizewe. Iri gerageza ntirishobora kugenzura imyanya y'akazi, abakoresha, cyangwa amahugurwa.",
-      },
-      business: {
-        title: "Ubucuruzi buciriritse",
-        summary: "Tangira usobanukiwe neza icyo wifuza kunoza mu bikorwa by'ubucuruzi bwawe.",
-        steps: [
-          "Andika ibicuruzwa cyangwa serivisi wagurishije, ibyakugendeyeho, n'intego ikurikira ukoresheje inyandiko wizera.",
-          "Hitamo impinduka imwe ifatika ugerageze, urebe umusaruro wabyo mbere yo gushoramo andi mafaranga.",
-          "Mbere yo gufata inguzanyo cyangwa kwishyura serivisi, gereranya ibisabwa byose kandi ugenzure ko uyitanga yemewe.",
-        ],
-        caution: "Iyi ni inama rusange yo kwiga, si inama y'imari cyangwa amategeko. Iri gerageza ntirifite amakuru mashya y'isoko cyangwa inguzanyo.",
-      },
-      services: {
-        title: "Serivisi za Leta",
-        summary: "Banza umenye serivisi ukeneye, hanyuma wemeze uko itangwa ubaza urwego rubishinzwe.",
-        steps: [
-          "Andika serivisi ukeneye n'akarere muri rusange uzayisabiramo.",
-          "Vugana n'ibiro by'umurenge cyangwa akarere bireba, cyangwa urebe amakuru yatangajwe n'urwego rwa Leta, kugira ngo umenye intambwe n'ibisabwa ubu.",
-          "Mbere yo gutanga amakuru cyangwa kwishyura, banza wemeze amafaranga n'ibyangombwa usabwa ubibaza urwo rwego.",
-        ],
-        caution: "Iri gerageza si urubuga rwa Leta kandi nta rutonde rw'ibiro, mafishi, mafaranga, cyangwa makuru y'uko serivisi ihagaze rifite.",
-      },
-      general: {
-        title: "Dushake aho wahera",
-        summary: "Ibibazo by'abaturage bishobora kuba bireba serivisi zitandukanye, bityo kumenya icyiciro bifasha.",
-        steps: [
-          "Hitamo icyiciro kiri hafi y'ikibazo: ubuhinzi, ubuzima, uburezi, akazi, ubucuruzi buciriritse, cyangwa serivisi za Leta.",
-          "Tanga amakuru rusange gusa, urugero ubwoko bw'ubufasha ukeneye—ntutange amazina cyangwa ibiranga umuntu.",
-          "Ku mategeko cyangwa ibisabwa biriho ubu, byemeze ubibaza inzobere cyangwa ureba amakuru yatangajwe n'urwego rwemewe.",
-        ],
-        caution: "Iri gerageza ritanga ingero rusange zateguwe mbere; ntirigenzura amakuru mashya cyangwa ay'inzego za Leta.",
-      },
-    } satisfies Record<Sector, Guidance>,
+    sending: "Ndimo gutekereza...",
+    clear: "Tangira ikiganiro gishya",
+    assistant: "Imboni",
+    assistantLabel: "Umufasha wa AI",
+    you: "Wowe",
+    privacyTitle: "Turubaha ubuzima bwite bwawe",
+    privacyText:
+      "Ubutumwa bwawe bwoherezwa kuri OpenAI kugira ngo itange ibisubizo. Uru rubuga ntirubika ibiganiro. OpenAI ishobora kubika amakuru mu igenzura ryo gukumira ikoreshwa ribi hakurikijwe amategeko yayo. Irinde amazina, nimero za telefoni, nimero za konti n'andi makuru y'ibanga.",
+    aiTitle: "Inama zitangwa na AI",
+    aiText:
+      "Ibisubizo bishobora kuba bitari byo cyangwa bishaje. Imboni si serivisi ya Leta kandi ntishobora kugenzura amategeko, ibiciro, amatariki, ibisabwa cyangwa aho wahamagara ubu.",
+    safetyTitle: "Gisha inama inzobere",
+    safetyText:
+      "Mu kibazo cy'ubuzima cyihutirwa, hamagara umukozi w'ubuzima ubifitiye ubumenyi. Ku byemezo by'amategeko, amafaranga cyangwa serivisi za Leta, banza wemeze amakuru ku nzobere cyangwa urwego rwa Leta rubishinzwe.",
+    errors: {
+      invalid_request: "Ubutumwa ntibwoherejwe. Gabanya amagambo y'ikibazo wongere ugerageze.",
+      request_too_large: "Ikiganiro ni kirekire cyane. Tangira ikindi kiganiro wongere ugerageze.",
+      rate_limited: "Wohereje ubutumwa bwinshi mu gihe gito. Tegereza gato wongere ugerageze.",
+      not_configured: "Imboni ntirashyirwaho neza. Ongera ugerageze nyuma.",
+      provider_auth: "OpenAI yanze uru rufunguzo rwa API. Nyir'urufunguzo agomba gusimbuza cyangwa kugarura urufunguzo mu buryo bw'inyuma.",
+      provider_quota: "OpenAI ntishobora gusubiza ubu kuko konti ya API nta amafaranga afite cyangwa igeze ku rugero. Ongeramo uburyo bwo kwishyura cyangwa kongera quota.",
+      provider_model: "Imodeli ya OpenAI yashyizweho ntiboneka kuri iyi konti ya API. Reba OPENAI_MODEL cyangwa hitamo imodeli konti yemerewe.",
+      provider_error: "Serivisi ya AI ntishoboye gusubiza ubu. Ongera ugerageze nyuma.",
+      timeout: "Igisubizo cyatinze. Gerageza kubaza mu magambo make.",
+      network_error: "Ntibyashobotse kugera kuri serivisi. Reba interineti wongere ugerageze.",
+    },
+    localConfiguration:
+      "Imboni ntirashyizweho kuri mudasobwa yawe. Shyira OPENAI_API_KEY muri dosiye .env iri mu mizi y'umushinga, wongere utangize npm run dev. Ntushyire urufunguzo hano mu kiganiro.",
+    footer: "Urubuga rugerageza gutanga amakuru ku baturage. Si urubuga rwa Leta.",
   },
-} satisfies Record<Language, object>;
-
-const serviceKeywords: Record<Exclude<Sector, "general">, string[]> = {
-  agriculture: ["farm", "crop", "seed", "livestock", "animal", "market price", "ubuhinzi", "amatungo", "imbuto"],
-  health: ["health", "clinic", "medicine", "doctor", "symptom", "hospital", "pain", "bleeding", "breath", "fever", "unconscious", "overdose", "pregnan", "ubuzima", "umuti", "ivuriro", "indwara", "ububabare", "guhumeka", "umuriro"],
-  education: ["school", "student", "learn", "scholar", "admission", "course", "amashuri", "uburezi", "kwiga"],
-  jobs: ["job", "work", "career", "cv", "employment", "akazi", "umurimo"],
-  business: ["business", "loan", "shop", "entrepreneur", "company", "finance", "inguzanyo", "ubucuruzi"],
-  services: ["government", "document", "permit", "identity", "district", "sector office", "serivisi", "icyangombwa", "akarere", "umurenge"],
 };
 
-function detectSector(text: string): Sector {
-  const normalized = text.toLocaleLowerCase();
-  for (const [sector, keywords] of Object.entries(serviceKeywords) as [Exclude<Sector, "general">, string[]][]) {
-    if (keywords.some((keyword) => normalized.includes(keyword))) return sector;
+function getErrorCode(payload: unknown): ChatErrorCode {
+  if (typeof payload === "object" && payload !== null && "code" in payload) {
+    const code = errorCodes.find((errorCode) => errorCode === payload.code);
+    if (code) return code;
   }
-  return "general";
+  return "network_error";
 }
 
-function isUrgentSafetyQuestion(text: string) {
-  const normalized = text.toLocaleLowerCase();
-  return ["emergency", "urgent medical", "urgent health", "urgent safety", "immediate danger", "can't breathe", "cannot breathe", "severe bleeding", "unconscious", "chest pain", "overdose", "byihutirwa", "ubutabazi", "bigoranye guhumeka", "yabuze ubwenge"].some((word) => normalized.includes(word));
+function getReply(payload: unknown): string | null {
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    "reply" in payload &&
+    typeof payload.reply === "string" &&
+    payload.reply.trim()
+  ) {
+    return payload.reply.trim();
+  }
+  return null;
 }
 
-export default function CommunityAssistant() {
+type CommunityAssistantProps = {
+  profile: AuthProfile;
+  onSignOut: () => void;
+};
+
+export default function CommunityAssistant({ profile, onSignOut }: CommunityAssistantProps) {
   const [language, setLanguage] = useState<Language>("en");
   const [draft, setDraft] = useState("");
-  const [nextId, setNextId] = useState(2);
-  const [messages, setMessages] = useState<Message[]>([
+  const [sending, setSending] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([
     { id: 1, role: "assistant", text: copy.en.welcome },
   ]);
+  const nextId = useRef(2);
+  const sendingRef = useRef(false);
   const text = copy[language];
 
-  useEffect(() => {
-    document.documentElement.lang = language;
-  }, [language]);
+  async function sendMessage(rawMessage: string) {
+    const message = rawMessage.trim();
+    if (!message || sendingRef.current) return;
 
-  function submitPrompt(prompt: string, sector?: Sector) {
-    const trimmed = prompt.trim();
-    if (!trimmed) return;
-    const selectedSector = sector || detectSector(trimmed);
-    const urgentSafety = isUrgentSafetyQuestion(trimmed);
-    const response: Message = urgentSafety
-      ? { id: nextId + 1, role: "assistant", text: text.urgentSafety }
-      : { id: nextId + 1, role: "assistant", guidance: text.guidance[selectedSector] };
-    setMessages((current) => [
-      ...current,
-      { id: nextId, role: "user", text: trimmed },
-      response,
-    ]);
-    setNextId((current) => current + 2);
+    const userMessage: ChatMessage = {
+      id: nextId.current++,
+      role: "user",
+      text: message,
+    };
+    const conversation = [
+      ...messages.filter((item) => !item.isError),
+      userMessage,
+    ]
+      .slice(-10)
+      .map(({ role, text: content }) => ({ role, content }));
+
+    sendingRef.current = true;
+    setSending(true);
+    setMessages((current) => [...current, userMessage]);
     setDraft("");
+
+    try {
+      const response = await fetch("/.netlify/functions/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language, messages: conversation }),
+      });
+
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new ChatRequestError("network_error");
+      }
+
+      if (!response.ok) throw new ChatRequestError(getErrorCode(payload));
+      const reply = getReply(payload);
+      if (!reply) throw new ChatRequestError("provider_error");
+
+      setMessages((current) => [
+        ...current,
+        { id: nextId.current++, role: "assistant", text: reply },
+      ]);
+    } catch (error) {
+      const code = error instanceof ChatRequestError ? error.code : "network_error";
+      const errorText =
+        code === "not_configured" && import.meta.env.DEV
+          ? copy[language].localConfiguration
+          : copy[language].errors[code];
+      setMessages((current) => [
+        ...current,
+        {
+          id: nextId.current++,
+          role: "assistant",
+          text: errorText,
+          isError: true,
+        },
+      ]);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    submitPrompt(draft);
+    void sendMessage(draft);
   }
 
-  function clearConversation() {
-    setMessages([{ id: nextId, role: "assistant", text: text.greeting }]);
-    setNextId((current) => current + 1);
+  function startNewConversation() {
+    if (sendingRef.current) return;
+    setMessages([{ id: nextId.current++, role: "assistant", text: text.welcome }]);
     setDraft("");
   }
 
+  function changeLanguage(nextLanguage: Language) {
+    setLanguage(nextLanguage);
+    document.documentElement.lang = nextLanguage;
+    setMessages((current) =>
+      current.length === 1 && current[0].role === "assistant"
+        ? [{ ...current[0], text: copy[nextLanguage].welcome }]
+        : current,
+    );
+  }
+
   return (
-    <div className="community-app">
-      <aside className="community-sidebar" aria-label={text.brand}>
-        <a className="community-brand" href="#home" aria-label={text.brand}>
-          <span className="community-brand-mark" aria-hidden="true">R</span>
-          <span><strong>{text.brand}</strong><small>{text.brandNote}</small></span>
+    <main className="community-app">
+      <header className="community-topbar">
+        <a className="community-brand" href="#home" aria-label="Imboni home">
+          <span className="community-brand-mark" aria-hidden="true">I</span>
+          <span>Imboni</span>
         </a>
-        <div className="community-sidebar-heading">{text.navTitle}</div>
-        <p className="community-sidebar-hint">{text.navHint}</p>
-        <nav className="community-sector-nav" aria-label={text.navTitle}>
-          {sectors.map((sector) => (
-            <button
-              className="community-sector-link"
-              key={sector.id}
-              type="button"
-              onClick={() => submitPrompt(text.prompts[sector.id], sector.id)}
+        <div className="community-account-controls">
+          <span className="community-profile">
+            {profile.type === "guest" ? text.guestLabel : profile.name}
+          </span>
+          <button className="community-signout" type="button" onClick={onSignOut}>
+            {text.signOut}
+          </button>
+          <label className="community-language">
+            <span>{text.language}</span>
+            <select
+              value={language}
+              onChange={(event) => changeLanguage(event.target.value === "rw" ? "rw" : "en")}
+              aria-label={text.language}
             >
-              <span className={`community-sector-icon community-sector-icon-${sector.id}`} aria-hidden="true">{sector.icon}</span>
-              <span><strong>{text.sectorNames[sector.id]}</strong><small>{text.sectorDescriptions[sector.id]}</small></span>
-              <span className="community-sector-arrow" aria-hidden="true">›</span>
-            </button>
-          ))}
-        </nav>
-        <div className="community-sidebar-note">
-          <span className="community-note-mark" aria-hidden="true">i</span>
-          <div><strong>{text.sidebarFooter}</strong><p>{text.sidebarFooterText}</p></div>
+              <option value="en">{text.english}</option>
+              <option value="rw">{text.kinyarwanda}</option>
+            </select>
+          </label>
         </div>
-      </aside>
+      </header>
 
-      <main className="community-main" id="home">
-        <header className="community-topbar">
-          <span className="community-breadcrumb">Rwanda <span aria-hidden="true">/</span> {text.breadcrumb}</span>
-          <div className="community-language" role="group" aria-label={text.languageGroupLabel}>
-            <button type="button" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>EN</button>
-            <button type="button" aria-pressed={language === "rw"} onClick={() => setLanguage("rw")}>RW</button>
+      <div className="community-layout" id="home">
+        <section className="community-main" aria-labelledby="community-title">
+          <div className="community-heading">
+            <span className="community-eyebrow">{text.badge}</span>
+            <h1 id="community-title">{text.title}</h1>
+            <p>{text.subtitle}</p>
           </div>
-        </header>
-
-        <div className="community-content">
-          <section className="community-hero" aria-labelledby="community-title">
-            <div className="community-hero-copy">
-              <span className="community-eyebrow"><i aria-hidden="true" />{text.eyebrow}</span>
-              <h1 id="community-title">{text.title}<br /><em>{text.titleAccent}</em></h1>
-              <p>{text.intro}</p>
-            </div>
-            <div className="community-hero-art" aria-hidden="true">
-              <span className="community-hero-ring community-hero-ring-one" />
-              <span className="community-hero-ring community-hero-ring-two" />
-              <span className="community-hero-center">RW</span>
-              <span className="community-hero-dot community-hero-dot-one" />
-              <span className="community-hero-dot community-hero-dot-two" />
-              <span className="community-hero-dot community-hero-dot-three" />
-            </div>
-          </section>
 
           <div className="community-demo-notice" role="note">
-            <span className="community-demo-icon" aria-hidden="true">!</span>
-            <div><strong>{text.demoNotice}</strong><p>{text.demoNoticeText}</p></div>
+            <strong>{text.aiTitle}</strong>
+            <p>{text.aiText}</p>
           </div>
 
-          <section className="community-workspace" aria-label={text.assistantLabel}>
-            <div className="community-chat panel">
-              <div className="community-chat-header">
-                <div className="community-chat-identity">
-                  <span className="community-assistant-avatar" aria-hidden="true">R</span>
-                  <div><span className="community-chat-kicker">{text.assistantLabel}</span><h2>{text.chatTitle}</h2><p>{text.chatSubtitle}</p></div>
-                </div>
-                <button className="community-clear-button" type="button" onClick={clearConversation} aria-label={text.clearAria}>{text.clear}</button>
+          <section className="community-chat" aria-label="Community assistant conversation">
+            <div className="community-chat-header">
+              <div className="community-chat-avatar" aria-hidden="true">I</div>
+              <div>
+                <strong>{text.assistant}</strong>
+                <span className="community-online"><span aria-hidden="true" /> {text.assistantLabel}</span>
               </div>
-
-              <div className="community-message-list" role="log" aria-live="polite" aria-relevant="additions">
-                {messages.map((message) => (
-                  <article className={`community-message community-message-${message.role}`} key={message.id}>
-                    {message.role === "assistant" && <span className="community-message-avatar" aria-hidden="true">R</span>}
-                    <div className="community-message-content">
-                      {message.text && <p className="community-message-text">{message.text}</p>}
-                      {message.guidance && <div className="community-guidance">
-                        <span className="community-guidance-label">{text.replyLabel}</span>
-                        <h3>{message.guidance.title}</h3>
-                        <p>{message.guidance.summary}</p>
-                        <ol>{message.guidance.steps.map((step) => <li key={step}>{step}</li>)}</ol>
-                        <p className="community-guidance-caution">{message.guidance.caution}</p>
-                        <span className="community-source-note">{text.sourceNote}</span>
-                      </div>}
-                    </div>
-                  </article>
-                ))}
-              </div>
-
-              <div className="community-chat-controls">
-                <div className="community-prompt-heading">{text.promptsLabel}</div>
-                <div className="community-prompt-list">
-                  {sectors.map((sector) => (
-                    <button className="community-prompt-chip" key={sector.id} type="button" onClick={() => submitPrompt(text.prompts[sector.id], sector.id)}>
-                      {text.prompts[sector.id]}
-                    </button>
-                  ))}
-                </div>
-                <form className="community-composer" onSubmit={handleSubmit}>
-                  <label className="sr-only" htmlFor="community-question">{text.inputLabel}</label>
-                  <textarea
-                    id="community-question"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    placeholder={text.inputPlaceholder}
-                    maxLength={500}
-                    rows={2}
-                  />
-                  <button className="community-send-button" type="submit" disabled={!draft.trim()}>{text.send}<span aria-hidden="true">↗</span></button>
-                </form>
-                <p className="community-privacy-hint">{text.noPersonal}</p>
-              </div>
+              <button
+                className="community-clear-button"
+                type="button"
+                onClick={startNewConversation}
+                disabled={sending}
+              >
+                {text.clear}
+              </button>
             </div>
 
-            <aside className="community-side-panel">
-              <div className="community-sector-panel panel">
-                <div className="community-panel-heading"><span className="community-panel-kicker">{text.guideKicker}</span><span className="community-panel-count">03</span></div>
-                <h2>{text.guideTitle}</h2>
-                <p>{text.guideIntro}</p>
-                <ol className="community-how-steps">
-                  {text.guideSteps.map((step, index) => (
-                    <li key={step.title}>
-                      <span className="community-how-number">{String(index + 1).padStart(2, "0")}</span>
-                      <span><strong>{step.title}</strong><small>{step.detail}</small></span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-              <div className="community-safety-card">
-                <span className="community-safety-icon" aria-hidden="true">✓</span>
-                <div><strong>{language === "en" ? "Your privacy matters" : "Kurinda amakuru yawe ni ingenzi"}</strong><p>{language === "en" ? "Messages stay in this browser session and are cleared when you refresh. No information is sent to a service." : "Ubutumwa buguma muri iyi browser gusa, bugasibangana ufashe refresh. Nta makuru yoherezwa ku yindi serivisi."}</p></div>
-              </div>
-            </aside>
-          </section>
+            <div className="community-messages" aria-live="polite" aria-relevant="additions">
+              {messages.map((message) => (
+                <article
+                  className={`community-message community-message-${message.role}${message.isError ? " community-message-error" : ""}`}
+                  key={message.id}
+                >
+                  <span className="community-message-author">
+                    {message.role === "assistant" ? text.assistant : text.you}
+                  </span>
+                  <p className="community-message-text">{message.text}</p>
+                </article>
+              ))}
+              {sending && (
+                <p className="community-sending" role="status">{text.sending}</p>
+              )}
+            </div>
 
-          <footer className="community-footer">
-            <span className="community-footer-mark" aria-hidden="true">i</span>
-            <div><strong>{text.footerTitle}</strong><p>{text.footerText}</p></div>
-            <span className="community-prototype-tag">{text.demoLabel}</span>
-          </footer>
-        </div>
-      </main>
-    </div>
+            <form className="community-chat-form" onSubmit={handleSubmit}>
+              <label className="community-input-label" htmlFor="community-question">
+                {text.inputLabel}
+              </label>
+              <div className="community-composer">
+                <textarea
+                  id="community-question"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  placeholder={text.placeholder}
+                  rows={2}
+                  maxLength={1500}
+                  disabled={sending}
+                />
+                <button
+                  className="community-send-button"
+                  type="submit"
+                  disabled={sending || !draft.trim()}
+                >
+                  {sending ? text.sending : text.send}
+                </button>
+              </div>
+            </form>
+
+            <section className="community-suggestions" aria-labelledby="community-topics">
+              <h2 id="community-topics">{text.topics}</h2>
+              <div className="community-suggestion-list">
+                {text.suggestions.map((suggestion) => (
+                  <button
+                    className="community-suggestion"
+                    key={suggestion}
+                    type="button"
+                    onClick={() => void sendMessage(suggestion)}
+                    disabled={sending}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </section>
+        </section>
+
+        <aside className="community-sidebar" aria-label="Important information">
+          <section className="community-info-card community-privacy-card">
+            <span className="community-card-icon" aria-hidden="true">◉</span>
+            <h2>{text.privacyTitle}</h2>
+            <p>{text.privacyText}</p>
+          </section>
+          <section className="community-info-card community-safety-card">
+            <span className="community-card-icon" aria-hidden="true">✓</span>
+            <h2>{text.safetyTitle}</h2>
+            <p>{text.safetyText}</p>
+          </section>
+        </aside>
+      </div>
+
+      <footer className="community-footer">{text.footer}</footer>
+    </main>
   );
 }

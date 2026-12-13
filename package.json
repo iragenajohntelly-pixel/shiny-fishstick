@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test:chat": "node --test server/chat-handler.test.mjs",
     "preview": "vite preview",
     "start": "node --env-file-if-exists=.env server/server.mjs --production",
     "db:migrate-sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite-to-mysql.mjs"
