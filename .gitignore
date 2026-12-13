@@ -2,6 +2,12 @@ node_modules/
 dist/
 .vite/
 data/
+.env
+.env.*
+!.env.example
+voting/voting.sqlite3
+__pycache__/
+*.py[cod]
 *.tsbuildinfo
 npm-debug.log*
 

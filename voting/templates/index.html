@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Community Vote Demo{% endblock %}
+{% block content %}
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">A PRIVATE, LOCAL DEMONSTRATION</p>
+      <h1>One voice.<br><em>One demo vote.</em></h1>
+      <p class="hero-intro">Explore a simple voting flow with account registration, sign-in, and an age check. Only accounts aged {{ minimum_voting_age }} or older can access and submit a ballot.</p>
+      <div class="hero-actions">
+        {% if g.voter %}
+          <a class="button button-primary" href="{{ url_for('vote') }}">Continue to ballot</a>
+        {% else %}
+          <a class="button button-primary" href="{{ url_for('register') }}">Create an account <span aria-hidden="true">→</span></a>
+          <a class="button button-secondary" href="{{ url_for('login') }}">Sign in</a>
+        {% endif %}
+      </div>
+      <p class="subtle">This prototype uses fictional candidates and stores demo records locally.</p>
+    </div>
+    <aside class="hero-card" aria-label="Eligibility requirement">
+      <span class="card-icon" aria-hidden="true">18+</span>
+      <p class="eyebrow">ELIGIBILITY</p>
+      <h2>Age {{ minimum_voting_age }} and above</h2>
+      <p>Your age is calculated from your date of birth on the server. Eligibility is checked again when a ballot is submitted.</p>
+    </aside>
+  </section>
+  <section class="info-row" aria-label="How the demo works">
+    <article><span>01</span><h2>Create a demo account</h2><p>Register with a name, email, birth date, and password.</p></article>
+    <article><span>02</span><h2>Pass the age check</h2><p>Only eligible accounts can open the ballot page.</p></article>
+    <article><span>03</span><h2>Submit once</h2><p>A database constraint prevents an account from voting more than once.</p></article>
+  </section>
+{% endblock %}
